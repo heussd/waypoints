@@ -9714,5 +9714,19 @@
                 -20.275162
             ]
         }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2026-12-22T21:23:37Z",
+            "color": "red"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [
+                148.717804,
+                -20.268132
+            ]
+        }
     }
 ]
