@@ -6,6 +6,10 @@
     <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>📍</text></svg>">
     <script src="https://unpkg.com/leaflet@1.7.1/dist/leaflet.js"></script>
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.7.1/dist/leaflet.css" />
+    <!-- MapLibre draws the vector map inside Leaflet -->
+    <script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+    <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css" />
+    <script src="https://unpkg.com/@maplibre/maplibre-gl-leaflet@0.0.22/leaflet-maplibre-gl.js"></script>
     <style>
       html, body {
         height: 100%;
@@ -17,19 +21,171 @@
         width: 100%;
         height: 100%;
       }
-      :root {
-          --map-tiles-filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7);
+      .leaflet-control-attribution {
+        max-width: 60vw;
+        font-size: 9px;
       }
 
+      /* date filter floating above the bottom edge of the map */
+      #timeline {
+        --from-w: 12px; /* first day: a plain grip */
+        --to-w: 24px;   /* last day: looks like the newest point on the map */
+        --handle-h: 24px;
+        --fg: #111;
+        --bg: rgba(255, 255, 255, 0.75);
+        --accent: #9D2234;
+        position: fixed;
+        left: 0;
+        right: 0;
+        bottom: 0;
+        z-index: 1000; /* above the Leaflet panes */
+        padding: 12px 12px calc(4px + env(safe-area-inset-bottom));
+        background: linear-gradient(transparent, var(--bg));
+        color: var(--fg);
+        font: 13px system-ui, sans-serif;
+        text-align: center;
+        user-select: none;
+      }
       @media (prefers-color-scheme: dark) {
-          .map-tiles {
-              filter:var(--map-tiles-filter, none);
+        #timeline {
+          --fg: #eee;
+          --bg: rgba(0, 0, 0, 0.7);
         }
+      }
+      /* one column of dots per slice of time: the more points, the taller the column */
+      #dots, #ticks {
+        position: relative;
+        /* a date's position is the center of the last-day handle standing on it */
+        margin: 0 calc(var(--to-w) / 2) 0 calc(var(--from-w) + var(--to-w) / 2);
+      }
+      #dots {
+        height: 30px;
+      }
+      #dots div {
+        position: absolute;
+        bottom: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+        transform: translateX(-50%);
+      }
+      #dots i {
+        width: 4px;
+        height: 4px;
+        border-radius: 50%;
+        background: var(--fg);
+        opacity: 0.35;
+      }
+      #dots .on i {
+        background: var(--accent);
+        opacity: 1;
+      }
+      /* the slider handles mouse and touch itself, so a press anywhere on it grabs the nearest handle */
+      #slider {
+        position: relative;
+        height: var(--handle-h);
+        cursor: ew-resize;
+        touch-action: none; /* a swipe moves a handle instead of scrolling the page */
+      }
+      @media (pointer: coarse) {
+        #timeline {
+          --handle-h: 36px;
+        }
+      }
+      #track, #selection {
+        position: absolute;
+        top: calc(50% - 1px);
+        height: 2px;
+      }
+      #track {
+        left: 0;
+        right: 0;
+        background: rgba(128, 128, 128, 0.5);
+      }
+      #selection {
+        background: var(--accent);
+      }
+      /* two range inputs stacked on one track, used for drawing the handles and for the keyboard.
+         Each leaves room for the other's handle, so they sit side by side instead of overlapping. */
+      #slider input {
+        -webkit-appearance: none;
+        appearance: none;
+        position: absolute;
+        height: 100%;
+        margin: 0;
+        background: none;
+        pointer-events: none;
+      }
+      #from {
+        left: 0;
+        width: calc(100% - var(--to-w));
+      }
+      #to {
+        left: var(--from-w);
+        width: calc(100% - var(--from-w));
+      }
+      #from::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        box-sizing: border-box;
+        width: var(--from-w);
+        height: var(--handle-h);
+        border: 2px solid var(--bg);
+        border-radius: 4px;
+        background: var(--fg);
+      }
+      #from::-moz-range-thumb {
+        box-sizing: border-box;
+        width: var(--from-w);
+        height: var(--handle-h);
+        border: 2px solid var(--bg);
+        border-radius: 4px;
+        background: var(--fg);
+      }
+      #to::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        box-sizing: border-box;
+        width: var(--to-w);
+        height: var(--to-w);
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+      }
+      #to::-moz-range-thumb {
+        box-sizing: border-box;
+        width: var(--to-w);
+        height: var(--to-w);
+        border: 4px solid #fff;
+        border-radius: 50%;
+        background: var(--accent);
+        box-shadow: 0 0 3px rgba(0, 0, 0, 0.6);
+      }
+      #ticks {
+        height: 14px;
+        font-size: 10px;
+        opacity: 0.6;
+      }
+      #ticks span {
+        position: absolute;
+        transform: translateX(-50%);
+        white-space: nowrap;
       }
     </style>
   </head>
   <body>
     <div id="map"></div>
+    <div id="timeline" hidden>
+      <div id="summary" aria-live="polite"></div>
+      <div id="dots" aria-hidden="true"></div>
+      <div id="slider">
+        <div id="track"></div>
+        <div id="selection"></div>
+        <!-- autocomplete="off": otherwise the browser may restore the old handle positions on reload -->
+        <input id="from" type="range" autocomplete="off" aria-label="First day shown">
+        <input id="to" type="range" autocomplete="off" aria-label="Last day shown">
+      </div>
+      <div id="ticks"></div>
+    </div>
     <script>
         function onEachFeature(feature, layer) {
                 if (feature.properties && feature.properties.name) {
@@ -44,10 +200,10 @@
             lat: 50.108898
           },
           maxZoom: 19,
-          zoom: 0,
+          minZoom: 1,
+          zoom: 1,
           zoomControl: false,
           logoControl: false,
-          attributionControl: false,
         }
       )
 
@@ -60,43 +216,279 @@
             opacity: 1,
             fillOpacity: 1
         };
-      
+      var latestStyle = { radius: 10, color: "#fff", weight: 4 }; // same size and ring as the last-day handle
+      var DOT_STEP = 7; // px between dot columns on the timeline
+      var DOT_ROWS = 5; // dots in the column with the most points
+      var MAX_FIT_ZOOM = 12; // do not zoom in further than this when the shown points are close together
+      var PRESET_POINTS = 10; // on load, only this many of the newest points are shown
+      var DAY_MS = 24 * 60 * 60 * 1000;
+
   fetch("2025.json")
     .then(function (response) {
       return response.json();
     })
-    .then(function (data) {
-            var group = L.geoJSON(data,
-            {
-              pointToLayer: function (feature, latlng) {
-                console.log(feature);
+    .then(initTimeline);
 
-                if (feature.properties.color) {
-                  geojsonMarkerOptions.fillColor = feature.properties.color;
-                }
-                return L.circleMarker(latlng, geojsonMarkerOptions);
-              },
-              onEachFeature: onEachFeature
-            }
-          ).addTo(map);
+      // days are counted in UTC, matching the timestamps in the data
+      function formatDay(day, options) {
+        return new Date(day * DAY_MS).toLocaleDateString("en-GB", Object.assign({ timeZone: "UTC" }, options));
+      }
 
-          setTimeout(function () {
-            map.fitBounds(group.getBounds());
-          }, 2000);
+      function initTimeline(data) {
+        // oldest first, so newer points are drawn on top; points without a date cannot be filtered
+        var points = data
+          .map(function (feature) {
+            return { feature: feature, time: Date.parse(feature.properties.date) };
+          })
+          .filter(function (point) { return !isNaN(point.time); })
+          .sort(function (a, b) { return a.time - b.time; });
+        if (!points.length) return;
+
+        var group = L.layerGroup().addTo(map);
+
+        points.forEach(function (point) {
+          var color = point.feature.properties.color;
+          point.layer = L.circleMarker(
+            L.GeoJSON.coordsToLatLng(point.feature.geometry.coordinates),
+            Object.assign({}, geojsonMarkerOptions, color && { fillColor: color }));
+          onEachFeature(point.feature, point.layer);
+          point.day = Math.floor(point.time / DAY_MS);
+        });
+
+        var firstDay = points[0].day;
+        var lastDay = points[points.length - 1].day;
+        var from = document.getElementById("from");
+        var to = document.getElementById("to");
+        from.min = to.min = firstDay;
+        from.max = to.max = lastDay;
+        from.value = points.slice(-PRESET_POINTS)[0].day;
+        to.value = lastDay;
+
+        var shown = []; // points currently on the map, oldest first
+        var latest; // newest of them
+        var columns = []; // dot columns of the timeline, by position
+
+        // limit: show at most this many of the newest points in the range
+        function showRange(limit) {
+          var start = Number(from.value);
+          var end = Number(to.value);
+
+          if (latest) latest.layer.setStyle({
+            radius: geojsonMarkerOptions.radius,
+            color: geojsonMarkerOptions.color,
+            weight: geojsonMarkerOptions.weight
+          });
+
+          shown = points.filter(function (point) { return point.day >= start && point.day <= end; });
+          if (limit) shown = shown.slice(-limit);
+          group.clearLayers();
+          shown.forEach(function (point) { group.addLayer(point.layer); });
+          latest = shown[shown.length - 1];
+          if (latest) {
+            latest.layer.setStyle(latestStyle);
+            document.getElementById("timeline").style.setProperty("--accent", latest.layer.options.fillColor);
+          }
+          lightDots();
+
+          var format = { day: "numeric", month: "short", year: "numeric" };
+          var startText = formatDay(start, format);
+          var endText = formatDay(end, format);
+          document.getElementById("summary").textContent =
+            (start === end ? startText : startText + " – " + endText) + " · " +
+            (shown.length === 0 ? "no points" : shown.length === 1 ? "1 point" : shown.length + " points");
+          from.setAttribute("aria-valuetext", startText);
+          to.setAttribute("aria-valuetext", endText);
+
+          var span = lastDay - firstDay || 1;
+          var left = (start - firstDay) / span;
+          var right = (end - firstDay) / span;
+          var selection = document.getElementById("selection");
+          var usable = "(100% - var(--from-w) - var(--to-w))";
+          selection.style.left = "calc(var(--from-w) / 2 + " + usable + " * " + left + ")";
+          selection.style.width = "calc((var(--from-w) + var(--to-w)) / 2 + " + usable + " * " + (right - left) + ")";
         }
-    );
-    
-      // add the OpenStreetMap tiles
-      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19,
-        minZoom: 1,
-        detectRetina: true,
-        attribution: '&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-        className: 'map-tiles'
+
+        function columnOf(point, steps) {
+          return Math.round((point.day - firstDay) / (lastDay - firstDay || 1) * steps);
+        }
+
+        function drawDots() {
+          var dots = document.getElementById("dots");
+          var steps = Math.max(1, Math.floor(dots.clientWidth / DOT_STEP));
+          var counts = new Array(steps + 1).fill(0);
+          points.forEach(function (point) { counts[columnOf(point, steps)]++; });
+          var max = Math.max.apply(null, counts);
+
+          dots.textContent = "";
+          columns = counts.map(function (count, i) {
+            var column = document.createElement("div");
+            column.style.left = i / steps * 100 + "%";
+            // square root, so that days with few points stay visible next to busy ones
+            for (var n = Math.ceil(Math.sqrt(count / max) * DOT_ROWS); n > 0; n--) {
+              column.appendChild(document.createElement("i"));
+            }
+            return dots.appendChild(column);
+          });
+          lightDots();
+        }
+
+        // color the columns that have points on the map
+        function lightDots() {
+          var steps = columns.length - 1;
+          var lit = new Set(shown.map(function (point) { return columnOf(point, steps); }));
+          columns.forEach(function (column, i) { column.classList.toggle("on", lit.has(i)); });
+        }
+
+        // bring every shown point into view, above the date filter
+        function fitShown() {
+          var layers = group.getLayers();
+          if (!layers.length) return;
+          map.fitBounds(L.featureGroup(layers).getBounds(), {
+            paddingTopLeft: [30, 30],
+            paddingBottomRight: [30, document.getElementById("timeline").offsetHeight + 20],
+            maxZoom: MAX_FIT_ZOOM
+          });
+        }
+
+        // month labels below the slider, thinned out on narrow screens
+        function drawTicks() {
+          var ticks = document.getElementById("ticks");
+          ticks.textContent = "";
+          var span = lastDay - firstDay;
+          if (!span) return;
+          var monthWidth = ticks.clientWidth / span * 30.4;
+          var every = [1, 2, 3, 6].find(function (n) { return n * monthWidth >= 60; }) || 12;
+          var date = new Date(firstDay * DAY_MS);
+          var year = date.getUTCFullYear();
+          for (var month = date.getUTCMonth() + 1; ; month++) {
+            var day = Date.UTC(year, month, 1) / DAY_MS;
+            if (day > lastDay) break;
+            if (month % every) continue;
+            var label = document.createElement("span");
+            label.textContent = formatDay(day, month % 12 ? { month: "short" } : { year: "numeric" });
+            label.style.left = (day - firstDay) / span * 100 + "%";
+            ticks.appendChild(label);
+          }
+        }
+
+        function drawScale() {
+          drawDots();
+          drawTicks();
+        }
+
+        from.addEventListener("input", function () {
+          if (Number(from.value) > Number(to.value)) from.value = to.value;
+          showRange();
+        });
+        to.addEventListener("input", function () {
+          if (Number(to.value) < Number(from.value)) to.value = from.value;
+          showRange();
+        });
+        // move the map once a handle is released, not on every step while dragging
+        from.addEventListener("change", fitShown);
+        to.addEventListener("change", fitShown);
+        // the last-day handle stands for the newest point, so it comes to rest on that point's day
+        // (not for the keyboard: snapping after each arrow key would trap it before a gap)
+        function release(input) {
+          if (input === to && latest && latest.day !== Number(to.value)) {
+            to.value = latest.day;
+            showRange();
+          }
+          fitShown();
+        }
+
+        // move a handle to a day, without letting the handles cross
+        function moveHandle(input, day) {
+          var min = input === to ? Number(from.value) : firstDay;
+          var max = input === from ? Number(to.value) : lastDay;
+          day = Math.min(max, Math.max(min, day));
+          if (day === Number(input.value)) return;
+          input.value = day;
+          showRange();
+        }
+
+        var slider = document.getElementById("slider");
+        var drag; // the handle held by mouse or finger
+
+        // where a handle's center is for the first day, and how far it travels to the last
+        function handleTrack(input) {
+          var style = getComputedStyle(document.getElementById("timeline"));
+          var fromWidth = parseFloat(style.getPropertyValue("--from-w"));
+          var toWidth = parseFloat(style.getPropertyValue("--to-w"));
+          var usable = slider.clientWidth - fromWidth - toWidth;
+          return { start: input === from ? fromWidth / 2 : fromWidth + toWidth / 2, length: usable };
+        }
+
+        function handleCenter(input) {
+          var track = handleTrack(input);
+          return track.start + track.length * (input.value - firstDay) / (lastDay - firstDay || 1);
+        }
+
+        function dragTo(event) {
+          var track = handleTrack(drag.input);
+          var x = event.clientX - slider.getBoundingClientRect().left - drag.offset;
+          moveHandle(drag.input, firstDay + Math.round((x - track.start) / track.length * (lastDay - firstDay)));
+        }
+
+        slider.addEventListener("pointerdown", function (event) {
+          if (drag || event.button !== 0) return;
+          event.preventDefault();
+          var x = event.clientX - slider.getBoundingClientRect().left;
+          var input = Math.abs(x - handleCenter(from)) <= Math.abs(x - handleCenter(to)) ? from : to;
+          // keep the grip point when pressing on a handle, jump there when pressing the track
+          var offset = x - handleCenter(input);
+          drag = { input: input, pointer: event.pointerId, offset: Math.abs(offset) <= 16 ? offset : 0 };
+          slider.setPointerCapture(event.pointerId);
+          dragTo(event);
+        });
+        slider.addEventListener("pointermove", function (event) {
+          if (drag && event.pointerId === drag.pointer) dragTo(event);
+        });
+        function endDrag(event) {
+          if (!drag || event.pointerId !== drag.pointer) return;
+          var input = drag.input;
+          drag = undefined;
+          release(input);
+        }
+        slider.addEventListener("pointerup", endDrag);
+        slider.addEventListener("pointercancel", endDrag);
+
+        // scrolling anywhere over the date filter moves the first day: up or left reaches further back
+        var scrolled = 0; // days not yet applied, small trackpad movements add up
+        var scrollEnd;
+        document.getElementById("timeline").addEventListener("wheel", function (event) {
+          if (event.ctrlKey) return; // pinch to zoom
+          event.preventDefault();
+          var delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+          if (event.deltaMode === 1) delta *= 16; // lines instead of pixels
+          scrolled += delta / handleTrack(from).length * (lastDay - firstDay);
+          var days = Math.trunc(scrolled);
+          scrolled -= days;
+          if (days) moveHandle(from, Number(from.value) + days);
+          clearTimeout(scrollEnd);
+          scrollEnd = setTimeout(fitShown, 250);
+        }, { passive: false });
+
+        window.addEventListener("resize", drawScale);
+
+        document.getElementById("timeline").hidden = false;
+        showRange(PRESET_POINTS);
+        drawScale();
+        fitShown();
+      }
+
+      // vector map from OpenFreeMap, light or dark like the system
+      var darkTheme = window.matchMedia("(prefers-color-scheme: dark)").matches;
+      // the date filter covers the bottom, so the credits go to the top
+      map.attributionControl.setPosition("topright");
+      map.attributionControl.setPrefix(false); // no "Leaflet" link, only the required map credits
+      L.maplibreGL({
+        style: "https://tiles.openfreemap.org/styles/" + (darkTheme ? "fiord" : "liberty"),
+        attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> Data from <a href="https://openstreetmap.org/copyright">OpenStreetMap</a>'
       }).addTo(map);
 
-      // show the scale bar on the lower left corner
-      L.control.scale({imperial: true, metric: true}).addTo(map);
+      // show the scale bar on the upper left corner, the date filter covers the bottom
+      L.control.scale({imperial: true, metric: true, position: 'topleft'}).addTo(map);
     </script>
   </body>
 </html>
