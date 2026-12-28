@@ -1,0 +1,86 @@
+[
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-04-21"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [8.632337, 50.108898]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-04-23"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [7.771077, 50.051114]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-04-23"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [7.240442, 49.819433]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2022-05-29"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [8.251632, 50.450263]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-08-07",
+            "color": "blue"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [4.58735, 52.49978333]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-08-06",
+            "color": "blue"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [-1.4988997222222222, 48.61422]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-08-06",
+            "color": "blue"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [-2.20846, 47.27114]
+        }
+    },
+    {
+        "type": "Feature",
+        "properties": {
+            "date": "2023-08-05",
+            "color": "blue"
+        },
+        "geometry": {
+            "type": "Point",
+            "coordinates": [0.00827, 49.32944]
+        }
+    }
+]

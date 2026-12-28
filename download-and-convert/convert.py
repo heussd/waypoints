@@ -1,5 +1,11 @@
 import xml.etree.ElementTree as ET
 import json
+from datetime import datetime, timezone
+
+def parse_when(text):
+    when = datetime.fromisoformat(text.strip().replace("Z", "+00:00"))
+    # timestamps without a zone are taken as UTC
+    return when.astimezone(timezone.utc) if when.tzinfo else when.replace(tzinfo=timezone.utc)
 
 def kml_to_json(kml_file, output_file, default_color="red"):
     try:
@@ -15,7 +21,7 @@ def kml_to_json(kml_file, output_file, default_color="red"):
         # Find all placemarks in the KML
         placemarks = root.findall('.//kml:Placemark', namespaces)
 
-        features = []
+        points = []  # (time, feature)
 
         for placemark in placemarks:
             name = placemark.find('kml:name', namespaces)
@@ -27,7 +33,9 @@ def kml_to_json(kml_file, output_file, default_color="red"):
                 longitude = float(coords[0])
                 latitude = float(coords[1])
 
-                date = timestamp.text if timestamp is not None else "unknown"
+                time = parse_when(timestamp.text) if timestamp is not None else None
+                # only the day is published, the time of day stays private
+                date = time.date().isoformat() if time else "unknown"
 
                 # Build the JSON feature
                 feature = {
@@ -41,7 +49,11 @@ def kml_to_json(kml_file, output_file, default_color="red"):
                         "coordinates": [longitude, latitude]
                     }
                 }
-                features.append(feature)
+                points.append((time, feature))
+
+        # oldest first: without the times, the file order is what keeps points of one day in sequence
+        points.sort(key=lambda point: point[0] or datetime.min.replace(tzinfo=timezone.utc))
+        features = [feature for _, feature in points]
 
         # Write features to JSON file
         with open(output_file, 'w') as json_file:
